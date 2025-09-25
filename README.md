@@ -1,159 +1,139 @@
-# GardenPost — AI-Powered Seasonal Garden Content API
+# GardenPost — simplified seasonal garden content API
 
-GardenPost is an API backend for planning, generating, and publishing Facebook-ready garden log posts. It uses FastAPI, PostgreSQL with pgvector, and OpenAI for retrieval-augmented generation (RAG) of timely, practical gardening content tailored to your zone and season.
+This repository contains a self-contained FastAPI project that demonstrates how
+to plan timely gardening work and draft Facebook-ready posts using a handful of
+curated knowledge cards.  The original project depended on a PostgreSQL
+instance, vector search, and live calls to OpenAI.  Those hooks were replaced
+with lightweight YAML/JSON files so the service now runs anywhere Python 3.11 is
+available.
 
----
+The goal of this refresh was to **document, simplify, and repair** the codebase:
 
-## Features
+- ✅ Replace missing `<file-sync>` placeholders with working Python modules.
+- ✅ Provide concise documentation for local development.
+- ✅ Ship a deterministic demo dataset that powers both planning and post
+  generation endpoints.
 
-- **Seasonal Planning:** Suggests timely gardening categories and tasks based on your zone and date.
-- **Knowledge Card Retrieval:** Uses vector search to find relevant how-to cards from a curated database.
-- **AI Post Generation:** Calls an LLM with custom prompts to draft posts, enforcing a strict JSON schema.
-- **Validation:** Rejects posts with external links or overlength captions.
-- **Publishing Stub:** Simulates publishing to Facebook (extendable for real integrations).
-- **Extensible:** Easily add new cards, rules, or prompts for other zones or platforms.
+## Project layout
 
----
-
-## Directory Structure
-
-- [`api/`](api/) — FastAPI app (basic endpoints, no LLM)
-- [`app/data/`](app/data/) — Knowledge cards, calendar rules, prompts
-- [`db/`](db/) — Postgres + pgvector setup, schema, and data loader scripts
-- [`prompts_fallback/`](prompts_fallback/) — Bundled fallback prompts
-
----
-
-## Quickstart
-
-### 1. Start the Database
-
-```bash
-cd db
-docker compose up -d
-# Wait for "healthy" status
+```
+.
+├── api/                  # FastAPI app and routers
+├── app/data/             # YAML + JSONL reference data
+├── requirements.txt      # Delegates to `api/requirements.txt`
+└── README.md             # You're reading it
 ```
 
-### 2. Load Data
+## Getting started
 
-```bash
-export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/garden
-export OPENAI_API_KEY=sk-... # Your OpenAI key
+1. **Install dependencies**
 
-python db/scripts/load_rules.py
-python db/scripts/ingest_cards.py
+   ```bash
+   python -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+2. **Run the API**
+
+   ```bash
+   cd api
+   uvicorn main:app --reload --port 8000
+   ```
+
+3. **Explore the docs** — once the server is running, open
+   <http://localhost:8000/docs> for the interactive Swagger UI.
+
+## Available endpoints
+
+| Method | Path               | Description |
+| ------ | ------------------ | ----------- |
+| GET    | `/health`          | Liveness probe used by tests and ops tooling. |
+| GET    | `/plan/next`       | Returns the current season, actionable tasks, and suggested categories for a zone/date. |
+| POST   | `/generate/post`   | Drafts a caption and task list using in-repo knowledge cards. |
+| POST   | `/publish`         | Mock publisher that validates the payload and returns a fake ID. |
+
+### Example plan request
+
+```
+GET /plan/next?zone=8a&date_str=2025-03-20
 ```
 
-### 3. Run the API
+Response (abridged):
 
-**Phase 3 (recommended):**
-
-```bash
-cd app_phase3
-python -m pip install -r requirements.txt
-export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/garden
-export OPENAI_API_KEY=sk-... # Your OpenAI key
-
-python [load_rules.py](http://_vscodecontentref_/0)
-python [ingest_cards.py](http://_vscodecontentref_/1)
+```json
+{
+  "zone": "8a",
+  "today": "2025-03-20",
+  "season": {
+    "name": "Early Spring Growth",
+    "guidance": "Plant cool-season crops and build healthy soil structure.",
+    "start": "2025-03-15",
+    "end": "2025-05-31"
+  },
+  "open_tasks": [
+    {
+      "category": "soil-care",
+      "name": "Refresh raised beds with compost",
+      "summary": "Pull back mulch, top-dress with finished compost, and water it in.",
+      "window": {"start": "2025-02-20", "end": "2025-03-30"}
+    },
+    {
+      "category": "planting",
+      "name": "Direct sow snap peas",
+      "summary": "Install trellises and sow pea seeds once soil warms.",
+      "window": {"start": "2025-03-10", "end": "2025-04-05"}
+    }
+  ],
+  "suggested_categories": ["soil-care", "planting", "watering"]
+}
 ```
 
-**Phase 2 (basic, no LLM):**
+### Example post generation
 
 ```bash
-cd api
-python -m pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+curl -X POST "http://localhost:8000/generate/post" \
+  -H "Content-Type: application/json" \
+  -d '{
+        "zone": "8a",
+        "today": "2025-03-20",
+        "target_category": "soil-care",
+        "recent_topics": ["mulching"],
+        "recent_tasks": []
+      }'
 ```
 
----
+Response snippet:
 
-## Environment Variables
+```json
+{
+  "headline": "Top-dress beds with compost for zone 8A (Early Spring Growth)",
+  "caption": "Adding a thin layer of mature compost feeds soil life without shocking roots. This angle stays fresh by steering clear of: mulching. Today's focus: Top-dress beds with compost. Steps: Rake mulch aside from perennial crowns; Spread 1 inch of sifted compost; Water thoroughly to settle the layer.",
+  "tasks": [
+    "Rake mulch aside from perennial crowns",
+    "Spread 1 inch of sifted compost",
+    "Water thoroughly to settle the layer"
+  ],
+  "sources": ["soil_compost_topdress"]
+}
+```
 
-See [`app/.env`](app/.env) for examples.
+### Publishing stub
 
-- `DATABASE_URL` — Postgres connection string
-- `OPENAI_API_KEY` — OpenAI API key
-- `PROMPTS_DIR` — (optional) Custom prompt directory
-- `EMBED_MODEL` — (optional) Embedding model name
+Send the generated payload back to `/publish`.  The endpoint enforces a
+few editorial rules (no external links, captions <= 700 chars, at least one task)
+and returns a deterministic fake ID you can display to users.
 
----
+## Reference data
 
-## API Endpoints
+All domain knowledge lives in two flat files under `app/data/`:
 
-- `GET /health` — Service status
-- `GET /plan/next?date_str=YYYY-MM-DD&zone=8a`  
-  Returns season, open windows, and suggested categories.
-- `POST /generate/post`  
-  Generates a garden post using RAG and LLM.  
-  **Body:**
-  ```json
-  {
-    "today": "2025-09-23",
-    "zone": "8a",
-    "target_category": "soil-care",
-    "recent_topics": [],
-    "recent_tasks": []
-  }
-  ```
-- `POST /publish`  
-  Stub endpoint for publishing (returns a dev post ID).
+- `calendar_rules.zone8a.yaml` — lists seasons and task windows for zone 8a.
+- `knowledge_cards.jsonl` — JSON Lines file with reusable action plans.
 
----
-
-## Data Model
-
-- **Knowledge Cards:**  
-  See [`app/data/knowledge_cards.jsonl`](app/data/knowledge_cards.jsonl) for examples.
-- **Calendar Rules:**  
-  See [`app/data/calendar_rules.zone8a.yaml`](app/data/calendar_rules.zone8a.yaml).
-
----
-
-## Prompts
-
-- Customizable system and RAG prompts in [`app/data/prompts/`](app/data/prompts/) or [`app_phase3/prompts_fallback/`](app_phase3/prompts_fallback/).
-
----
-
-## Development & Extensibility
-
-- Add new cards to `knowledge_cards.jsonl` and re-run `ingest_cards.py`.
-- Add new rules for other zones in YAML and re-run `load_rules.py`.
-- Customize prompts for different platforms or tones.
-
----
+Feel free to edit them and restart the API to see different behaviour.
 
 ## Testing
 
-- Smoke-test DB:
-  ```bash
-  docker exec -it gardenpost_db psql -U postgres -d garden -c "SELECT count(*) FROM cards;"
-  ```
-- Example API calls:
-  ```bash
-  curl "http://localhost:8000/plan/next?zone=8a"
-  curl -X POST "http://localhost:8000/generate/post" -H "Content-Type: application/json" -d '{"zone":"8a"}'
-  ```
-
----
-
-## License
-
-MIT (see LICENSE)
-
----
-
-## Authors
-
-Built by [deepsouthsoil](https://github.com/deepsouthsoil) and contributors.
-
----
-
-## See Also
-
-- [`db/README_PHASE1.md`](db/README_PHASE1.md) — Database setup
-- [`README_PHASE2.md`](README_PHASE2.md) — Phase 2 API details
-- [`app_phase3/README_PHASE3.md`](app_phase3/README_PHASE3.md) — Phase 3 RAG API details
-
----
+For this kata there are no automated tests.  Spin up the API and issue a few
+requests to confirm the responses match your expectations.
