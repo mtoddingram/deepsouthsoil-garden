@@ -1,1 +1,22 @@
-<file-sync>
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: gardenpost_db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: garden
+    ports:
+      - "5432:5432"         # change left side to 5433 if 5432 is busy
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d  # optional: put .sql/.sh init files here
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d garden"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  db_data:
