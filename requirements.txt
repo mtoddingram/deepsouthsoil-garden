@@ -1,1 +1,1 @@
-<file-sync>
+-r api/requirements.txt
